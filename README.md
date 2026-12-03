@@ -58,12 +58,16 @@ a small dialog with one allow/ask switch per action, **Allow all** / **Ask all**
 at the top, **Restore defaults** at the bottom, and a switch for requiring an
 explicit commit message.
 
-**Allow all** is a full bypass, not just eight sliders: it disables the plugin's
-protection entirely, so every `git`/`gh` command — including `add`, `reset`,
-`clean`, `gh pr create`, and any commit-message requirement — runs without an
-approval. The panel then shows a warning banner and the switches display
-Allow, disabled. Moving any switch, pressing **Ask all**, or **Restore
-defaults** turns protections back on.
+**Allow all** sets every listed action to Allow but keeps the protections on:
+commands with no slider (`git add`, `reset`, `clean`, `checkout -- <file>`,
+`gh pr create`, …) still ask, and the commit-message requirement still applies.
+
+**godmode** is a separate on/off button. When it is on, the plugin stops
+enforcing anything for this profile: every `git`/`gh` command — including the
+ones without a slider and the commit-message requirement — runs automatically.
+The panel shows a warning banner, the switches display Allow and are disabled,
+and the status line shows godmode: on. Clicking godmode again restores the
+switches exactly as they were, so business is usual immediately.
 
 Non-destructive actions are allowed by default; actions that change history ask:
 

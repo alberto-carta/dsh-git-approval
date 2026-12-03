@@ -19,8 +19,11 @@ window.__ModuleLoader__.load({
       allowAll: 'Allow all',
       askAll: 'Ask all',
       restore: 'Restore defaults',
-      protectionsOff: 'Protections are off: every git and gh command runs automatically. Use Ask all or move any switch to turn them back on.',
-      allowAllHint: 'Allow all turns the plugin protections off entirely.',
+      protectionsOff: 'godmode is on: every git and gh command runs automatically. Turn godmode off to bring the switches back.',
+      allowAllHint: 'Allow all sets every listed action to Allow; it does not bypass commands outside the list. Use godmode for that.',
+      godmode: 'godmode',
+      godmodeOn: 'godmode: on',
+      godmodeHint: 'Bypass every git and gh approval for this profile, including commands with no slider.',
       saved: 'Saved',
       saving: 'Saving…',
       loading: 'Loading…',
@@ -59,8 +62,11 @@ window.__ModuleLoader__.load({
       allowAll: '全部允许',
       askAll: '全部询问',
       restore: '恢复默认',
-      protectionsOff: '保护已关闭：所有 git 与 gh 命令都会自动执行。使用“全部询问”或拨动任意开关即可重新启用。',
-      allowAllHint: '“全部允许”会完全关闭插件的保护。',
+      protectionsOff: 'godmode 已开启：所有 git 与 gh 命令都会自动执行。关闭 godmode 即可恢复各开关。',
+      allowAllHint: '“全部允许”只是把列出的操作设为允许，不会绕过列表之外的命令；如需完全绕过请使用 godmode。',
+      godmode: 'godmode',
+      godmodeOn: 'godmode：开',
+      godmodeHint: '为该配置完全跳过所有 git 与 gh 审批，包括没有开关的命令。',
       saved: '已保存',
       saving: '保存中…',
       loading: '加载中…',
@@ -147,6 +153,17 @@ window.__ModuleLoader__.load({
       body: { display: 'flex', flexDirection: 'column', gap: '10px', overflow: 'auto', padding: '0 16px 12px' },
       lead: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' },
       bulkRow: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
+      godmode: {
+        font: 'inherit', fontSize: '12px', lineHeight: '18px', padding: '5px 10px', borderRadius: '7px',
+        cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)', background: 'transparent',
+        border: '1px dashed var(--dsw-alias-border-l1)',
+      },
+      godmodeOn: {
+        font: 'inherit', fontSize: '12px', lineHeight: '18px', padding: '5px 10px', borderRadius: '7px',
+        cursor: 'pointer', fontWeight: 600, color: 'var(--dsw-alias-bg-base)',
+        background: 'var(--dsw-alias-state-warn-primary)',
+        border: '1px solid var(--dsw-alias-state-warn-primary)',
+      },
       protectionsOff: {
         margin: 0, padding: '8px 10px', borderRadius: '8px', fontSize: '12px', lineHeight: '18px',
         color: 'var(--dsw-alias-state-warn-primary)',
@@ -371,6 +388,15 @@ window.__ModuleLoader__.load({
           void save({ enabled, actions, requireCommitMessage: policy.requireCommitMessage })
         }
 
+        const toggleGodmode = () => {
+          if (policy === null) return
+          void save({
+            enabled: policy.enabled === false,
+            actions: policy.actions,
+            requireCommitMessage: policy.requireCommitMessage,
+          })
+        }
+
         const toggleMessage = () => {
           if (policy === null) return
           void save({
@@ -403,7 +429,7 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button', style: styles.button, disabled: saving,
                 onClick: () => {
-                  setAll('allow', false)
+                  setAll('allow')
                 },
               }, t('allowAll')),
               h('button', {
@@ -411,7 +437,17 @@ window.__ModuleLoader__.load({
                 onClick: () => {
                   setAll('ask')
                 },
-              }, t('askAll'))),
+              }, t('askAll')),
+              h('button', {
+                type: 'button',
+                style: protectionsOff ? styles.godmodeOn : styles.godmode,
+                disabled: saving,
+                'aria-pressed': protectionsOff,
+                title: t('godmodeHint'),
+                onClick: () => {
+                  toggleGodmode()
+                },
+              }, protectionsOff ? t('godmodeOn') : t('godmode'))),
             h('div', { style: styles.list },
               ACTION_GROUPS.map((group, groupIndex) => h(React.Fragment, { key: `group-${groupIndex}` },
                 groupIndex > 0 ? h('div', { key: 'divider', style: styles.divider }) : null,
