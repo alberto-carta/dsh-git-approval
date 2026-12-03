@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { approvalCopy, approvalReason, describeCommand } from "../index.js";
+import {
+  ACTIONS,
+  ACTION_DEFAULTS,
+  approvalCopy,
+  approvalReason,
+  createPolicyStore,
+  defaultPolicy,
+  describeCommand,
+  normalizePolicy,
+  policyDecision,
+} from "../index.js";
 
 test("read-only git and non-git commands pass through", () => {
   for (const command of [
@@ -85,4 +95,96 @@ test("the plugin edit script that prompted this fix asks for nothing", () => {
     "PY",
   ].join("\n");
   assert.equal(approvalReason(script), null);
+});
+
+test("defaults allow non-destructive actions and ask for history changes", () => {
+  const policy = defaultPolicy();
+  assert.deepEqual(policy.actions, ACTION_DEFAULTS);
+  assert.equal(policy.requireCommitMessage, false);
+  assert.deepEqual(ACTION_DEFAULTS, {
+    update: "allow", fetch: "allow", pull: "allow", diff: "allow",
+    push: "ask", commit: "ask", rebase: "ask", merge: "ask",
+  });
+  for (const command of ["git fetch origin", "git pull", "git diff HEAD", "git remote update", "git submodule update"]) {
+    assert.equal(policyDecision(policy, command).kind, "pass", command);
+  }
+  for (const command of ["git push origin main", "git commit -m x", "git rebase main", "git merge topic", "git reset --hard"]) {
+    assert.equal(policyDecision(policy, command).kind, "ask", command);
+  }
+  for (const command of ["git status", "git log --oneline", "echo git commit", "ls -la"]) {
+    assert.equal(policyDecision(policy, command).kind, "pass", command);
+  }
+});
+
+test("a custom policy changes only the actions it names", () => {
+  const policy = defaultPolicy();
+  policy.actions.push = "allow";
+  policy.actions.diff = "ask";
+  assert.equal(policyDecision(policy, "git push origin main").kind, "pass");
+  assert.equal(policyDecision(policy, "git diff HEAD").kind, "ask");
+  assert.equal(policyDecision(policy, "git fetch").kind, "pass");
+  policy.actions.fetch = "ask";
+  assert.equal(policyDecision(policy, "git fetch").kind, "ask");
+});
+
+test("a compound command asks when any action in it asks", () => {
+  const policy = defaultPolicy();
+  assert.equal(policyDecision(policy, "git fetch && git push").kind, "ask");
+  assert.equal(policyDecision(policy, "git diff && git status").kind, "pass");
+});
+
+test("requiring an explicit commit message denies a bare commit and asks for a named one", () => {
+  const policy = defaultPolicy();
+  policy.requireCommitMessage = true;
+  const named = policyDecision(policy, "git commit -m \'fix the parser\'");
+  assert.equal(named.kind, "ask");
+  assert.equal(named.requireMessage, true);
+  const staged = policyDecision(policy, "git commit -am fix");
+  assert.equal(staged.kind, "ask");
+  const file = policyDecision(policy, "git commit -F message.txt");
+  assert.equal(file.kind, "ask");
+  const bare = policyDecision(policy, "git commit");
+  assert.equal(bare.kind, "deny");
+  assert.match(bare.reason, /requires the commit message to come from you/);
+  policy.actions.commit = "allow";
+  assert.equal(policyDecision(policy, "git commit -m x").kind, "ask", "the requirement overrides allow");
+});
+
+test("normalizePolicy keeps only known actions and boolean flags", () => {
+  const policy = normalizePolicy({
+    actions: { push: "allow", merge: "maybe", nonsense: "allow" },
+    requireCommitMessage: "yes",
+    extra: 1,
+  });
+  assert.equal(policy.actions.push, "allow");
+  assert.equal(policy.actions.merge, "ask");
+  assert.equal("nonsense" in policy.actions, false);
+  assert.equal(policy.requireCommitMessage, false);
+  assert.deepEqual(normalizePolicy(null), defaultPolicy());
+  assert.deepEqual(normalizePolicy({ actions: {}, requireCommitMessage: true }).actions, ACTION_DEFAULTS);
+  assert.equal(ACTIONS.length, 8);
+});
+
+test("the policy store persists and tolerates a broken file", async () => {
+  const { mkdtemp, readFile, rm, writeFile, mkdir } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "git-approval-"));
+  try {
+    const store = createPolicyStore({ DSH_HOME: root });
+    assert.equal(store.path, join(root, "git-approval", "policy.json"));
+    assert.deepEqual(await store.read(), defaultPolicy());
+    const next = defaultPolicy();
+    next.actions.push = "allow";
+    next.requireCommitMessage = true;
+    await store.write(next);
+    assert.deepEqual(await createPolicyStore({ DSH_HOME: root }).read(), next);
+    const saved = JSON.parse(await readFile(store.path, "utf8"));
+    assert.equal(saved.actions.push, "allow");
+    await mkdir(join(root, "git-approval"), { recursive: true });
+    await writeFile(store.path, "{ not json");
+    assert.deepEqual(await store.read(), defaultPolicy());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

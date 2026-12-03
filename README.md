@@ -50,3 +50,31 @@ Restart the Harness afterwards (Host plugins are cached for the process).
 ```sh
 npm test
 ```
+
+## Sidebar panel
+
+The plugin adds a **git** action at the sidebar foot (beside Settings). It opens
+a small dialog with one allow/ask switch per action, **Allow all** / **Ask all**
+at the top, **Restore defaults** at the bottom, and a switch for requiring an
+explicit commit message.
+
+Non-destructive actions are allowed by default; actions that change history ask:
+
+| Action | Default | | Action | Default |
+|---|---|---|---|---|
+| update | allow | | push | ask |
+| fetch | allow | | commit | ask |
+| pull | allow | | rebase | ask |
+| diff | allow | | merge | ask |
+
+Other writing commands that are not in that list (for example `git reset`,
+`git add`, `git checkout`, `gh pr create`) keep asking, and read-only queries
+still pass without a prompt.
+
+**Require an explicit commit message** makes a commit without `-m`/`--message`/
+`-F` fail with a denial that asks the model to get the message from you first;
+a commit that names a message still asks, so you confirm the exact wording. It
+overrides an `allow` setting on `commit`.
+
+The policy is stored in `$DSH_HOME/git-approval/policy.json` (re-read on every
+command) and edited over an authenticated route, so changes apply immediately.

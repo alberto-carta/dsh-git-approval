@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Git approval",
+    "description": "Choose which git actions run without asking and which need your approval, with a per-action allow/ask switch and an optional explicit commit-message requirement."
+  }
+}

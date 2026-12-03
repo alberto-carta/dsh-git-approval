@@ -1,3 +1,7 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
 /**
  * Git approval — ask the user before any git (or gh) command that can write,
  * publish, or rewrite history.
@@ -150,6 +154,9 @@ function commitMessage(args) {
     const argument = args[index];
     if ((argument === "-m" || argument === "--message") && args[index + 1]) return args[index + 1].split("\n")[0].slice(0, 90);
     if (argument.startsWith("--message=")) return argument.slice("--message=".length).split("\n")[0].slice(0, 90);
+    // Combined short flags: `-am "msg"` and `-mmsg`.
+    if (/^-[A-Za-z]*m$/u.test(argument) && args[index + 1]) return args[index + 1].split("\n")[0].slice(0, 90);
+    if (/^-m./u.test(argument)) return argument.slice(2).split("\n")[0].slice(0, 90);
   }
   return null;
 }
@@ -244,20 +251,191 @@ export function approvalCopy(command) {
   return { title, reason: details.join(" "), risky: plan.risky };
 }
 
+/** Actions the sidebar checklist controls. */
+export const ACTIONS = ["update", "fetch", "pull", "diff", "push", "commit", "rebase", "merge"];
+
+/** Non-destructive actions run by default; history-changing ones ask. */
+export const ACTION_DEFAULTS = {
+  update: "allow",
+  fetch: "allow",
+  pull: "allow",
+  diff: "allow",
+  push: "ask",
+  commit: "ask",
+  rebase: "ask",
+  merge: "ask",
+};
+
+/** A fresh policy with the shipped defaults. */
+export function defaultPolicy() {
+  return { actions: { ...ACTION_DEFAULTS }, requireCommitMessage: false };
+}
+
+/**
+ * Merge an untrusted policy object over the defaults, ignoring unknown keys and
+ * values.
+ * @param {unknown} raw - a persisted or submitted policy.
+ */
+export function normalizePolicy(raw) {
+  const policy = defaultPolicy();
+  if (raw === null || typeof raw !== "object") return policy;
+  const actions = raw.actions && typeof raw.actions === "object" ? raw.actions : {};
+  for (const action of ACTIONS) {
+    if (actions[action] === "allow" || actions[action] === "ask") policy.actions[action] = actions[action];
+  }
+  policy.requireCommitMessage = raw.requireCommitMessage === true;
+  return policy;
+}
+
+/** Persistence for the policy file, re-read on every access. */
+export function createPolicyStore(environment = process.env) {
+  const dshHome = typeof environment.DSH_HOME === "string" && environment.DSH_HOME !== ""
+    ? environment.DSH_HOME
+    : join(homedir(), ".dsh");
+  const path = join(dshHome, "git-approval", "policy.json");
+  return {
+    path,
+    async read() {
+      try {
+        return normalizePolicy(JSON.parse(await readFile(path, "utf8")));
+      } catch {
+        return defaultPolicy();
+      }
+    },
+    async write(policy) {
+      const normalized = normalizePolicy(policy);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
+      return normalized;
+    },
+  };
+}
+
+/** The policy action one git call belongs to, if any. */
+export function actionOf(call) {
+  if (call.tool !== "git") return null;
+  if (ACTIONS.includes(call.subcommand)) return call.subcommand;
+  if (call.subcommand === "remote" && call.args[0] === "update") return "update";
+  if (call.subcommand === "submodule" && call.args[0] === "update") return "update";
+  return null;
+}
+
+/** Whether a commit names its message through a file rather than -m. */
+function hasMessageFile(args) {
+  return args.some((argument) => argument === "-F" || argument === "--file" || argument.startsWith("--file="));
+}
+
+/**
+ * Decide what the policy says about one command.
+ * @param {unknown} policy - the stored policy.
+ * @param {string} command - the bash command.
+ * @returns {{ kind: 'pass' } | { kind: 'ask', requireMessage?: boolean } | { kind: 'deny', action: string, reason: string }}
+ */
+export function policyDecision(policy, command) {
+  const normalized = normalizePolicy(policy);
+  const calls = collectCalls(command);
+  if (calls.length === 0) return { kind: "pass" };
+  let ask = false;
+  let requireMessage = false;
+  for (const call of calls) {
+    if (call.tool === "git" && call.subcommand === "diff") {
+      if (normalized.actions.diff !== "allow") ask = true;
+      continue;
+    }
+    if (call.tool === "git" && GIT_READ_ONLY.has(call.subcommand)) continue;
+    if (call.tool === "gh" && GH_READ_ONLY.has(call.subcommand)) continue;
+    const action = actionOf(call);
+    if (action === "commit" && normalized.requireCommitMessage) {
+      if (!commitMessage(call.args) && !hasMessageFile(call.args)) {
+        return {
+          kind: "deny",
+          action,
+          reason: 'Commit blocked: this machine requires the commit message to come from you. Ask the user for the message, then run the commit with -m "<message>".',
+        };
+      }
+      ask = true;
+      requireMessage = true;
+      continue;
+    }
+    if (action !== null) {
+      if (normalized.actions[action] !== "allow") ask = true;
+      continue;
+    }
+    ask = true;
+  }
+  return ask ? { kind: "ask", ...(requireMessage ? { requireMessage: true } : {}) } : { kind: "pass" };
+}
+
+/** Read a bounded JSON request body. */
+async function readJson(request) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > 32 * 1024) throw new Error("The request body is too large.");
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text.trim() === "" ? {} : JSON.parse(text);
+}
+
 export function apply(ctx) {
+  const store = createPolicyStore();
   ctx.on("tools/pre-execute", async (exec, next) => {
     const args = exec.arguments;
     const command = args && typeof args === "object" ? args.command : undefined;
     if (typeof command !== "string") return next();
+    const decision = policyDecision(await store.read(), command);
+    if (decision.kind === "pass") return next();
+    if (decision.kind === "deny") return { kind: "deny", reason: decision.reason };
     const copy = approvalCopy(command);
     if (!copy) return next();
+    const messageNote = decision.requireMessage
+      ? " The commit message above is model-written: confirm it is the message you want."
+      : "";
     return {
       kind: "ask",
-      reason: copy.reason,
+      reason: copy.reason + messageNote,
       displayReason: {
         en: copy.title,
         it: copy.title,
       },
     };
+  });
+
+  ctx.inject(["webServer", "connection"], (scope) => {
+    scope.effect(() => scope.webServer.register({
+      kind: "prefix",
+      path: "/git-approval/api",
+      handler: async (request, response) => {
+        const write = (status, payload) => {
+          if (response.writableEnded) return;
+          response.statusCode = status;
+          response.setHeader("content-type", "application/json; charset=utf-8");
+          response.setHeader("cache-control", "no-store");
+          response.end(JSON.stringify(payload));
+        };
+        try {
+          const rejection = scope.connection.requestRejection(request);
+          if (rejection !== undefined) {
+            return write(rejection, {
+              ok: false,
+              error: rejection === 401 ? "This browser is not signed in." : "This page is not allowed to call the API.",
+            });
+          }
+          if (request.method === "GET") return write(200, { ok: true, policy: await store.read() });
+          if (request.method !== "POST") return write(405, { ok: false, error: "Use GET or POST." });
+          const body = await readJson(request);
+          if (body.restore === true) return write(200, { ok: true, policy: await store.write(defaultPolicy()) });
+          const policy = await store.write({
+            actions: body.actions,
+            requireCommitMessage: body.requireCommitMessage,
+          });
+          return write(200, { ok: true, policy });
+        } catch (error) {
+          return write(400, { ok: false, error: String(error?.message ?? error) });
+        }
+      },
+    }), "git-approval: policy route");
   });
 }

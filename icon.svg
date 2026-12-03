@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Git branch with a shield">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1f2a44"/>
+  <circle cx="20" cy="17" r="4.5" fill="none" stroke="#e8eefc" stroke-width="2.4"/>
+  <circle cx="20" cy="47" r="4.5" fill="none" stroke="#e8eefc" stroke-width="2.4"/>
+  <circle cx="43" cy="30" r="4.5" fill="none" stroke="#e8eefc" stroke-width="2.4"/>
+  <path d="M20 21.5v21" stroke="#e8eefc" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M24 27c0 8 4 12 14.5 12" fill="none" stroke="#e8eefc" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M43 34.5v9l-5 3.5 5 2 5-2-5-3.5" fill="none" stroke="#4ea1ff" stroke-width="2.2" stroke-linejoin="round"/>
+</svg>
