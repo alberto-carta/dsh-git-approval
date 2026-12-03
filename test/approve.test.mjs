@@ -253,3 +253,31 @@ test("the policy store persists and tolerates a broken file", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("disabled protections pass everything, including unmapped commands", () => {
+  const policy = defaultPolicy();
+  assert.equal(policy.enabled, true);
+  policy.enabled = false;
+  for (const command of [
+    "git commit -m x",
+    "git push --force",
+    "git reset --hard",
+    "git clean -fdx",
+    "gh pr create --fill",
+    "git rebase -i HEAD~3",
+  ]) {
+    assert.equal(policyDecision(policy, command).kind, "pass", command);
+  }
+  assert.equal(policyDecision(policy, "echo git commit").kind, "pass");
+  assert.equal(normalizePolicy({ enabled: false }).enabled, false);
+  assert.equal(normalizePolicy({}).enabled, true);
+  assert.equal(normalizePolicy(null).enabled, true);
+});
+
+test("allow-all style policies bypass the commit-message requirement", () => {
+  const policy = defaultPolicy();
+  policy.enabled = false;
+  policy.requireCommitMessage = true;
+  assert.equal(policyDecision(policy, "git commit -m model text").kind, "pass");
+  assert.equal(policyDecision(policy, "git commit").kind, "pass");
+});

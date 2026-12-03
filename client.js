@@ -19,6 +19,8 @@ window.__ModuleLoader__.load({
       allowAll: 'Allow all',
       askAll: 'Ask all',
       restore: 'Restore defaults',
+      protectionsOff: 'Protections are off: every git and gh command runs automatically. Use Ask all or move any switch to turn them back on.',
+      allowAllHint: 'Allow all turns the plugin protections off entirely.',
       saved: 'Saved',
       saving: 'Saving…',
       loading: 'Loading…',
@@ -51,6 +53,8 @@ window.__ModuleLoader__.load({
       allowAll: '全部允许',
       askAll: '全部询问',
       restore: '恢复默认',
+      protectionsOff: '保护已关闭：所有 git 与 gh 命令都会自动执行。使用“全部询问”或拨动任意开关即可重新启用。',
+      allowAllHint: '“全部允许”会完全关闭插件的保护。',
       saved: '已保存',
       saving: '保存中…',
       loading: '加载中…',
@@ -121,6 +125,12 @@ window.__ModuleLoader__.load({
       body: { display: 'flex', flexDirection: 'column', gap: '10px', overflow: 'auto', padding: '0 16px 12px' },
       lead: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' },
       bulkRow: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
+      protectionsOff: {
+        margin: 0, padding: '8px 10px', borderRadius: '8px', fontSize: '12px', lineHeight: '18px',
+        color: 'var(--dsw-alias-state-warn-primary)',
+        border: '1px solid var(--dsw-alias-state-warn-primary)',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent)',
+      },
       button: {
         font: 'inherit', fontSize: '12px', lineHeight: '18px', padding: '5px 10px', borderRadius: '7px',
         cursor: 'pointer', color: 'var(--dsw-alias-label-primary)', background: 'transparent',
@@ -326,21 +336,26 @@ window.__ModuleLoader__.load({
         const setMode = (action, mode) => {
           if (policy === null) return
           void save({
+            enabled: true,
             actions: { ...policy.actions, [action]: mode },
             requireCommitMessage: policy.requireCommitMessage,
           })
         }
 
-        const setAll = (mode) => {
+        const setAll = (mode, enabled = true) => {
           if (policy === null) return
           const actions = {}
           for (const action of ACTIONS) actions[action] = mode
-          void save({ actions, requireCommitMessage: policy.requireCommitMessage })
+          void save({ enabled, actions, requireCommitMessage: policy.requireCommitMessage })
         }
 
         const toggleMessage = () => {
           if (policy === null) return
-          void save({ actions: policy.actions, requireCommitMessage: policy.requireCommitMessage !== true })
+          void save({
+            enabled: true,
+            actions: policy.actions,
+            requireCommitMessage: policy.requireCommitMessage !== true,
+          })
         }
 
         const restore = async () => {
@@ -357,14 +372,16 @@ window.__ModuleLoader__.load({
           }
         }
 
+        const protectionsOff = policy !== null && policy.enabled === false
         const body = policy === null
           ? h('p', { style: styles.status, role: 'status' }, t('loading'))
           : h(React.Fragment, null,
+            protectionsOff ? h('p', { style: styles.protectionsOff, role: 'status' }, t('protectionsOff')) : null,
             h('div', { style: styles.bulkRow },
               h('button', {
                 type: 'button', style: styles.button, disabled: saving,
                 onClick: () => {
-                  setAll('allow')
+                  setAll('allow', false)
                 },
               }, t('allowAll')),
               h('button', {
@@ -375,7 +392,7 @@ window.__ModuleLoader__.load({
               }, t('askAll'))),
             h('div', { style: styles.list },
               ACTIONS.map((action) => {
-                const allow = policy.actions[action] === 'allow'
+                const allow = protectionsOff || policy.actions[action] === 'allow'
                 return h('div', { key: action, style: styles.row },
                   h('span', { style: styles.rowLabel }, t(LABELS[action])),
                   h('span', {
@@ -383,7 +400,7 @@ window.__ModuleLoader__.load({
                   }, allow ? t('allow') : t('ask')),
                   h(Switch, {
                     checked: allow,
-                    disabled: saving,
+                    disabled: saving || protectionsOff,
                     label: t('switchLabel', { action: t(LABELS[action]), mode: allow ? t('allow') : t('ask') }),
                     onChange: (next) => {
                       setMode(action, next ? 'allow' : 'ask')
@@ -404,9 +421,9 @@ window.__ModuleLoader__.load({
                 },
               }, policy.requireCommitMessage === true ? t('on') : t('off')),
               h(Switch, {
-                checked: policy.requireCommitMessage === true,
+                checked: policy.requireCommitMessage === true && !protectionsOff,
                 tone: 'brand',
-                disabled: saving,
+                disabled: saving || protectionsOff,
                 label: t('commitMessage'),
                 onChange: () => {
                   toggleMessage()
@@ -436,6 +453,7 @@ window.__ModuleLoader__.load({
           }, '✕')),
         h('div', { style: styles.body },
           h('p', { style: styles.lead }, t('lead')),
+          h('p', { style: styles.lead }, t('allowAllHint')),
           body,
           error === '' ? null : h('p', { style: styles.error, role: 'alert' }, error)),
         h('div', { style: styles.foot },

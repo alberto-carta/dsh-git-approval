@@ -58,6 +58,13 @@ a small dialog with one allow/ask switch per action, **Allow all** / **Ask all**
 at the top, **Restore defaults** at the bottom, and a switch for requiring an
 explicit commit message.
 
+**Allow all** is a full bypass, not just eight sliders: it disables the plugin's
+protection entirely, so every `git`/`gh` command — including `add`, `reset`,
+`clean`, `gh pr create`, and any commit-message requirement — runs without an
+approval. The panel then shows a warning banner and the switches display
+Allow, disabled. Moving any switch, pressing **Ask all**, or **Restore
+defaults** turns protections back on.
+
 Non-destructive actions are allowed by default; actions that change history ask:
 
 | Action | Default | | Action | Default |

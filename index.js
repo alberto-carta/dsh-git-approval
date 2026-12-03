@@ -268,7 +268,7 @@ export const ACTION_DEFAULTS = {
 
 /** A fresh policy with the shipped defaults. */
 export function defaultPolicy() {
-  return { actions: { ...ACTION_DEFAULTS }, requireCommitMessage: false };
+  return { enabled: true, actions: { ...ACTION_DEFAULTS }, requireCommitMessage: false };
 }
 
 /**
@@ -283,6 +283,7 @@ export function normalizePolicy(raw) {
   for (const action of ACTIONS) {
     if (actions[action] === "allow" || actions[action] === "ask") policy.actions[action] = actions[action];
   }
+  policy.enabled = raw.enabled !== false;
   policy.requireCommitMessage = raw.requireCommitMessage === true;
   return policy;
 }
@@ -371,6 +372,7 @@ function collectStrings(value, out = [], depth = 0) {
  */
 export function policyDecision(policy, command, options = {}) {
   const normalized = normalizePolicy(policy);
+  if (normalized.enabled === false) return { kind: "pass" };
   const calls = collectCalls(command);
   if (calls.length === 0) return { kind: "pass" };
   let ask = false;
@@ -494,6 +496,7 @@ export function apply(ctx) {
           const body = await readJson(request);
           if (body.restore === true) return write(200, { ok: true, policy: await store.write(defaultPolicy()) });
           const policy = await store.write({
+            enabled: body.enabled,
             actions: body.actions,
             requireCommitMessage: body.requireCommitMessage,
           });
