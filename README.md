@@ -71,10 +71,15 @@ Other writing commands that are not in that list (for example `git reset`,
 `git add`, `git checkout`, `gh pr create`) keep asking, and read-only queries
 still pass without a prompt.
 
-**Require an explicit commit message** makes a commit without `-m`/`--message`/
-`-F` fail with a denial that asks the model to get the message from you first;
-a commit that names a message still asks, so you confirm the exact wording. It
-overrides an `allow` setting on `commit`.
+**Require an explicit commit message** (off by default) pauses every commit.
+The first commit attempt is denied with an instruction to ask you through the
+harness's question card: one question with **Suggest with AI** and **Cancel**
+options plus a free-text answer. If you pick Suggest, the assistant drafts a
+one-line message from `git diff --cached` and asks again so you can edit the
+draft in the free-text field. The commit then runs with the text you answered,
+and the plugin only accepts a commit message you have actually seen in a
+question or answer (for 30 minutes); anything else is blocked again. Setting it
+overrides an `allow` on `commit`.
 
 The policy is stored in `$DSH_HOME/git-approval/policy.json` (re-read on every
 command) and edited over an authenticated route, so changes apply immediately.

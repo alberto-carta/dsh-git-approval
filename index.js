@@ -320,9 +320,47 @@ export function actionOf(call) {
   return null;
 }
 
-/** Whether a commit names its message through a file rather than -m. */
-function hasMessageFile(args) {
-  return args.some((argument) => argument === "-F" || argument === "--file" || argument.startsWith("--file="));
+/** The instruction shown when a commit needs a user-supplied message. */
+function commitPrompt() {
+  return [
+    "Commit blocked: this session requires a commit message supplied by the user.",
+    'Open ask_user_question with one question (id "message"), titled "Commit message", options "Suggest a message with AI" and "Cancel", and let the user type their own message in the free-text answer.',
+    "If they choose Suggest, draft one short Conventional-Commits line from `git diff --cached`, then ask again with the draft in the question text and options \"Use this message\" / \"Let me edit\"; the free-text answer is the edit.",
+    'Then run `git commit -m "<the exact final text>"` with the user\'s text unchanged. A message the user has not seen in an answer is blocked again.',
+  ].join(" ");
+}
+
+/** Normalize a commit message or user answer for comparison. */
+function normalizeMessage(value) {
+  return String(value ?? "").replace(/^['"]|['"]$/gu, "").replace(/\s+/gu, " ").trim().toLowerCase();
+}
+
+/** Whether the message appears in text the user has seen and answered. */
+export function messageWasShownToUser(message, texts) {
+  const needle = normalizeMessage(message);
+  if (needle === "") return false;
+  return (Array.isArray(texts) ? texts : []).some((raw) => {
+    const haystack = normalizeMessage(raw);
+    if (haystack === needle) return true;
+    return needle.length >= 8 && haystack.includes(needle);
+  });
+}
+
+/** Collect every string in a JSON-ish value, for question text/answer capture. */
+function collectStrings(value, out = [], depth = 0) {
+  if (depth > 6 || value === null || value === undefined) return out;
+  if (typeof value === "string") {
+    if (value.trim() !== "") out.push(value);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out, depth + 1);
+    return out;
+  }
+  if (typeof value === "object") {
+    for (const item of Object.values(value)) collectStrings(item, out, depth + 1);
+  }
+  return out;
 }
 
 /**
@@ -331,7 +369,7 @@ function hasMessageFile(args) {
  * @param {string} command - the bash command.
  * @returns {{ kind: 'pass' } | { kind: 'ask', requireMessage?: boolean } | { kind: 'deny', action: string, reason: string }}
  */
-export function policyDecision(policy, command) {
+export function policyDecision(policy, command, options = {}) {
   const normalized = normalizePolicy(policy);
   const calls = collectCalls(command);
   if (calls.length === 0) return { kind: "pass" };
@@ -346,15 +384,22 @@ export function policyDecision(policy, command) {
     if (call.tool === "gh" && GH_READ_ONLY.has(call.subcommand)) continue;
     const action = actionOf(call);
     if (action === "commit" && normalized.requireCommitMessage) {
-      if (!commitMessage(call.args) && !hasMessageFile(call.args)) {
+      const message = commitMessage(call.args);
+      if (!message) {
         return {
           kind: "deny",
           action,
-          reason: 'Commit blocked: this machine requires the commit message to come from you. Ask the user for the message, then run the commit with -m "<message>".',
+          reason: commitPrompt(call.args),
+        };
+      }
+      if (!messageWasShownToUser(message, options.userTexts)) {
+        return {
+          kind: "deny",
+          action,
+          reason: commitPrompt(call.args),
         };
       }
       ask = true;
-      requireMessage = true;
       continue;
     }
     if (action !== null) {
@@ -381,11 +426,32 @@ async function readJson(request) {
 
 export function apply(ctx) {
   const store = createPolicyStore();
+  /** Text the user has seen in an ask_user_question card, and their answers. */
+  const userTexts = [];
+  const USER_TEXT_TTL = 30 * 60_000;
+  const rememberUserText = (value) => {
+    const now = Date.now();
+    for (const text of collectStrings(value)) {
+      if (text.trim() !== "") userTexts.push({ text, at: now });
+    }
+    while (userTexts.length > 80) userTexts.shift();
+  };
+  const recentUserTexts = () => {
+    const cutoff = Date.now() - USER_TEXT_TTL;
+    return userTexts.filter((entry) => entry.at >= cutoff).map((entry) => entry.text);
+  };
+  ctx.on("tools/result", (exec, result) => {
+    if (exec.name === "ask_user_question") rememberUserText(result);
+  });
   ctx.on("tools/pre-execute", async (exec, next) => {
     const args = exec.arguments;
+    if (exec.name === "ask_user_question") {
+      rememberUserText(args);
+      return next();
+    }
     const command = args && typeof args === "object" ? args.command : undefined;
     if (typeof command !== "string") return next();
-    const decision = policyDecision(await store.read(), command);
+    const decision = policyDecision(await store.read(), command, { userTexts: recentUserTexts() });
     if (decision.kind === "pass") return next();
     if (decision.kind === "deny") return { kind: "deny", reason: decision.reason };
     const copy = approvalCopy(command);

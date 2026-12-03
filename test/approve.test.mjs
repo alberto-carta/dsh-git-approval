@@ -6,10 +6,12 @@ import {
   ACTION_DEFAULTS,
   approvalCopy,
   approvalReason,
+  apply as applyFake,
   createPolicyStore,
   defaultPolicy,
   describeCommand,
   normalizePolicy,
+  messageWasShownToUser,
   policyDecision,
 } from "../index.js";
 
@@ -133,21 +135,84 @@ test("a compound command asks when any action in it asks", () => {
   assert.equal(policyDecision(policy, "git diff && git status").kind, "pass");
 });
 
-test("requiring an explicit commit message denies a bare commit and asks for a named one", () => {
+test("requiring a user-supplied message blocks commits the user has not seen", () => {
   const policy = defaultPolicy();
   policy.requireCommitMessage = true;
-  const named = policyDecision(policy, "git commit -m \'fix the parser\'");
-  assert.equal(named.kind, "ask");
-  assert.equal(named.requireMessage, true);
-  const staged = policyDecision(policy, "git commit -am fix");
-  assert.equal(staged.kind, "ask");
-  const file = policyDecision(policy, "git commit -F message.txt");
-  assert.equal(file.kind, "ask");
-  const bare = policyDecision(policy, "git commit");
-  assert.equal(bare.kind, "deny");
-  assert.match(bare.reason, /requires the commit message to come from you/);
+  for (const command of ["git commit", "git commit -m 'fix the parser'", "git commit -am fix", "git commit -F message.txt"]) {
+    assert.equal(policyDecision(policy, command).kind, "deny", command);
+  }
+  const approved = policyDecision(policy, "git commit -m 'fix the parser'", {
+    userTexts: ["fix the parser"],
+  });
+  assert.equal(approved.kind, "ask");
+  const embedded = policyDecision(policy, "git commit -m 'fix the parser carefully'", {
+    userTexts: ["Suggested message: fix the parser carefully"],
+  });
+  assert.equal(embedded.kind, "ask");
+  assert.equal(policyDecision(policy, "git commit -m 'fix the parser'", {
+    userTexts: ["a different sentence entirely"],
+  }).kind, "deny");
   policy.actions.commit = "allow";
-  assert.equal(policyDecision(policy, "git commit -m x").kind, "ask", "the requirement overrides allow");
+  assert.equal(policyDecision(policy, "git commit -m x").kind, "deny", "the requirement overrides allow");
+});
+
+test("messageWasShownToUser matches exact and embedded answers only", () => {
+  assert.equal(messageWasShownToUser("add parser", ["add parser"]), true);
+  assert.equal(messageWasShownToUser("add parser", ["Feat: add parser tests"]), true);
+  assert.equal(messageWasShownToUser("add parser", ["Add parser tests"]), true);
+  assert.equal(messageWasShownToUser("add parser", ["unrelated"]), false);
+  assert.equal(messageWasShownToUser("", ["anything"]), false);
+  assert.equal(messageWasShownToUser("www", ["the www site"]), false, "short messages require an exact match");
+});
+
+test("the gate remembers question text and answers, then accepts that message", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "git-approval-gate-"));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = root;
+  try {
+    const policy = defaultPolicy();
+    policy.requireCommitMessage = true;
+    await createPolicyStore({ DSH_HOME: root }).write(policy);
+
+    const listeners = {};
+    applyFake({
+      on(name, fn) { listeners[name] = fn; },
+      inject(services, callback) {
+        callback({
+          effect: (fn) => fn(),
+          webServer: { register: () => () => {} },
+          connection: { requestRejection: () => undefined },
+        });
+      },
+    });
+    const next = () => ({ kind: "next" });
+    const gate = listeners["tools/pre-execute"];
+
+    await gate({
+      name: "ask_user_question",
+      arguments: {
+        questions: [{
+          id: "message",
+          question: "Commit message?",
+          options: [{ label: "Suggest a message with AI" }, { label: "Update parser tests" }],
+        }],
+      },
+    }, next);
+    assert.equal((await gate({ name: "bash", arguments: { command: 'git commit -m "Update parser tests"' } }, next)).kind, "ask");
+    assert.equal((await gate({ name: "bash", arguments: { command: 'git commit -m "something unrelated"' } }, next)).kind, "deny");
+
+    listeners["tools/result"]({ name: "ask_user_question" }, {
+      content: [{ type: "text", text: "fix the flaky parser test" }],
+    });
+    assert.equal((await gate({ name: "bash", arguments: { command: 'git commit -m "fix the flaky parser test"' } }, next)).kind, "ask");
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("normalizePolicy keeps only known actions and boolean flags", () => {
