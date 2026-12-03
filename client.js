@@ -29,6 +29,8 @@ window.__ModuleLoader__.load({
       commitMessageHint: 'When on, every commit pauses and the assistant asks you for the message (write it or choose Suggest with AI). Only the text you answered is accepted.',
       allow: 'Allow',
       ask: 'Ask',
+      on: 'On',
+      off: 'Off',
       footerActionLabel: 'Git approval',
       close: 'Close',
       switchLabel: '{action}: {mode}',
@@ -59,6 +61,8 @@ window.__ModuleLoader__.load({
       commitMessageHint: '开启后，每次提交都会暂停，助手会询问提交信息（自己填写或选择 AI 建议）。只有你回答过的文本才会被接受。',
       allow: '允许',
       ask: '询问',
+      on: '开',
+      off: '关',
       footerActionLabel: 'Git 审批',
       close: '关闭',
       switchLabel: '{action}：{mode}',
@@ -172,7 +176,7 @@ window.__ModuleLoader__.load({
     function Switch(props) {
       const checked = props.checked === true
       const color = props.tone === 'brand'
-        ? 'var(--dsw-alias-brand-primary)'
+        ? (checked ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-state-idle-primary)')
         : checked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)'
       return h('button', {
         type: 'button',
@@ -391,6 +395,14 @@ window.__ModuleLoader__.load({
               h('div', { style: styles.toggleText },
                 h('span', { style: styles.toggleLabel }, t('commitMessage')),
                 h('span', { style: styles.toggleHint }, t('commitMessageHint'))),
+              h('span', {
+                style: {
+                  ...styles.mode,
+                  color: policy.requireCommitMessage === true
+                    ? 'var(--dsw-alias-brand-primary)'
+                    : 'var(--dsw-alias-label-secondary)',
+                },
+              }, policy.requireCommitMessage === true ? t('on') : t('off')),
               h(Switch, {
                 checked: policy.requireCommitMessage === true,
                 tone: 'brand',
