@@ -106,6 +106,8 @@ test("defaults allow non-destructive actions and ask for history changes", () =>
   assert.deepEqual(ACTION_DEFAULTS, {
     update: "allow", fetch: "allow", pull: "allow", diff: "allow",
     push: "ask", commit: "ask", rebase: "ask", merge: "ask",
+    branchCreate: "allow", branchSwitch: "ask", branchRename: "ask", branchDelete: "ask",
+    tagCreate: "allow", tagDelete: "ask",
   });
   for (const command of ["git fetch origin", "git pull", "git diff HEAD", "git remote update", "git submodule update"]) {
     assert.equal(policyDecision(policy, command).kind, "pass", command);
@@ -227,7 +229,7 @@ test("normalizePolicy keeps only known actions and boolean flags", () => {
   assert.equal(policy.requireCommitMessage, false);
   assert.deepEqual(normalizePolicy(null), defaultPolicy());
   assert.deepEqual(normalizePolicy({ actions: {}, requireCommitMessage: true }).actions, ACTION_DEFAULTS);
-  assert.equal(ACTIONS.length, 8);
+  assert.equal(ACTIONS.length, 14);
 });
 
 test("the policy store persists and tolerates a broken file", async () => {
@@ -280,4 +282,45 @@ test("allow-all style policies bypass the commit-message requirement", () => {
   policy.requireCommitMessage = true;
   assert.equal(policyDecision(policy, "git commit -m model text").kind, "pass");
   assert.equal(policyDecision(policy, "git commit").kind, "pass");
+});
+
+test("branch and tag actions follow the non-destructive/ask split", () => {
+  const policy = defaultPolicy();
+  for (const command of [
+    "git branch feature",
+    "git branch --list feature",
+    "git branch",
+    "git branch -a",
+    "git switch -c feature",
+    "git checkout -b feature",
+    "git tag v1.0.0",
+    "git tag",
+    "git tag -l",
+  ]) {
+    assert.equal(policyDecision(policy, command).kind, "pass", command);
+  }
+  for (const command of [
+    "git branch -d feature",
+    "git branch -D feature",
+    "git branch -m old new",
+    "git branch -f feature HEAD~1",
+    "git switch main",
+    "git checkout main",
+    "git checkout -- src/file.ts",
+    "git checkout .",
+    "git tag -d v1.0.0",
+    "git tag -f v1.0.0",
+  ]) {
+    assert.equal(policyDecision(policy, command).kind, "ask", command);
+  }
+});
+
+test("branch switches can be allowed or disabled like any action", () => {
+  const policy = defaultPolicy();
+  policy.actions.branchSwitch = "allow";
+  assert.equal(policyDecision(policy, "git switch main").kind, "pass");
+  policy.actions.branchDelete = "allow";
+  assert.equal(policyDecision(policy, "git branch -d old").kind, "pass");
+  policy.enabled = false;
+  assert.equal(policyDecision(policy, "git branch -D old").kind, "pass");
 });

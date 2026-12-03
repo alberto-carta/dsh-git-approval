@@ -252,7 +252,10 @@ export function approvalCopy(command) {
 }
 
 /** Actions the sidebar checklist controls. */
-export const ACTIONS = ["update", "fetch", "pull", "diff", "push", "commit", "rebase", "merge"];
+export const ACTIONS = [
+  "update", "fetch", "pull", "diff", "push", "commit", "rebase", "merge",
+  "branchCreate", "branchSwitch", "branchRename", "branchDelete", "tagCreate", "tagDelete",
+];
 
 /** Non-destructive actions run by default; history-changing ones ask. */
 export const ACTION_DEFAULTS = {
@@ -264,7 +267,22 @@ export const ACTION_DEFAULTS = {
   commit: "ask",
   rebase: "ask",
   merge: "ask",
+  branchCreate: "allow",
+  branchSwitch: "ask",
+  branchRename: "ask",
+  branchDelete: "ask",
+  tagCreate: "allow",
+  tagDelete: "ask",
 };
+
+/** Flags that only list branches. */
+const BRANCH_LIST_FLAGS = new Set([
+  "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "-l", "--list",
+  "--show-current", "--merged", "--no-merged", "--contains", "--points-at", "--sort",
+]);
+
+/** Flags that only list tags. */
+const TAG_LIST_FLAGS = new Set(["-l", "--list", "-n", "--contains", "--points-at", "--sort", "--merged", "--no-merged"]);
 
 /** A fresh policy with the shipped defaults. */
 export function defaultPolicy() {
@@ -318,7 +336,46 @@ export function actionOf(call) {
   if (ACTIONS.includes(call.subcommand)) return call.subcommand;
   if (call.subcommand === "remote" && call.args[0] === "update") return "update";
   if (call.subcommand === "submodule" && call.args[0] === "update") return "update";
+  if (call.subcommand === "branch") {
+    if (call.args.some((argument) => argument === "-d" || argument === "-D" || argument === "--delete")) return "branchDelete";
+    if (call.args.some((argument) => argument === "-m" || argument === "-M" || argument === "--move")) return "branchRename";
+    if (call.args.some((argument) => argument === "-f" || argument === "--force")) return null;
+    if (call.args.some((argument) => !argument.startsWith("-"))) return "branchCreate";
+    return null;
+  }
+  if (call.subcommand === "checkout") {
+    if (call.args.some((argument) => argument === "-b" || argument === "-B" || argument === "--orphan")) return "branchCreate";
+    if (call.args.some((argument) => argument === "--")) return null;
+    if (call.args.some((argument) => !argument.startsWith("-") && argument !== "." && !argument.startsWith("./"))) return "branchSwitch";
+    return null;
+  }
+  if (call.subcommand === "switch") {
+    if (call.args.some((argument) => argument === "-c" || argument === "-C" || argument === "--create" || argument === "--force-create")) return "branchCreate";
+    if (call.args.some((argument) => !argument.startsWith("-"))) return "branchSwitch";
+    return null;
+  }
+  if (call.subcommand === "tag") {
+    if (call.args.some((argument) => argument === "-d" || argument === "--delete")) return "tagDelete";
+    if (call.args.some((argument) => argument === "-f" || argument === "--force")) return null;
+    if (call.args.length === 0) return null;
+    const onlyListing = call.args.every((argument) => argument.startsWith("-") && TAG_LIST_FLAGS.has(argument));
+    if (onlyListing) return null;
+    return "tagCreate";
+  }
   return null;
+}
+
+/** Whether a branch or tag call only lists refs (nothing to approve). */
+function isRefListing(call) {
+  if (call.tool !== "git" || (call.subcommand !== "branch" && call.subcommand !== "tag")) return false;
+  const flags = call.args.filter((argument) => argument.startsWith("-"));
+  const positional = call.args.filter((argument) => !argument.startsWith("-"));
+  if (call.subcommand === "branch") {
+    if (call.args.includes("-d") || call.args.includes("-D") || call.args.includes("--delete")) return false;
+    if (call.args.includes("-m") || call.args.includes("-M") || call.args.includes("--move")) return false;
+    return positional.length === 0 && flags.every((flag) => BRANCH_LIST_FLAGS.has(flag));
+  }
+  return positional.length === 0 && flags.every((flag) => TAG_LIST_FLAGS.has(flag));
 }
 
 /** The instruction shown when a commit needs a user-supplied message. */
@@ -383,6 +440,7 @@ export function policyDecision(policy, command, options = {}) {
       continue;
     }
     if (call.tool === "git" && GIT_READ_ONLY.has(call.subcommand)) continue;
+    if (isRefListing(call)) continue;
     if (call.tool === "gh" && GH_READ_ONLY.has(call.subcommand)) continue;
     const action = actionOf(call);
     if (action === "commit" && normalized.requireCommitMessage) {

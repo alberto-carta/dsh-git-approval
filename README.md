@@ -73,6 +73,17 @@ Non-destructive actions are allowed by default; actions that change history ask:
 | fetch | allow | | commit | ask |
 | pull | allow | | rebase | ask |
 | diff | allow | | merge | ask |
+| create branch | allow | | switch branch | ask |
+| rename branch | ask | | delete branch | ask |
+| create tag | allow | | delete tag | ask |
+
+Reading branches or tags (`git branch`, `git branch -a`, `git tag`, `git tag -l`)
+passes without a prompt. `git branch <name>`, `git switch -c`, `git checkout -b`
+and `git tag <name>` are creations (allow by default). Deleting or renaming a
+branch, deleting a tag, switching branches, `git checkout -- <path>`, and
+force-creating a branch or tag ask. `git checkout -b` counts as creating a
+branch; `git checkout .` and `git checkout -- <file>` stay file operations and
+ask.
 
 Other writing commands that are not in that list (for example `git reset`,
 `git add`, `git checkout`, `gh pr create`) keep asking, and read-only queries

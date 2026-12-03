@@ -44,6 +44,12 @@ window.__ModuleLoader__.load({
       actionCommit: 'commit',
       actionRebase: 'rebase',
       actionMerge: 'merge',
+      actionBranchCreate: 'create branch',
+      actionBranchSwitch: 'switch branch',
+      actionBranchRename: 'rename branch',
+      actionBranchDelete: 'delete branch',
+      actionTagCreate: 'create tag',
+      actionTagDelete: 'delete tag',
       hint: 'Allow actions run immediately. Ask actions go through the approval prompt.',
     }
 
@@ -78,10 +84,20 @@ window.__ModuleLoader__.load({
       actionCommit: 'commit',
       actionRebase: 'rebase',
       actionMerge: 'merge',
+      actionBranchCreate: '创建分支',
+      actionBranchSwitch: '切换分支',
+      actionBranchRename: '重命名分支',
+      actionBranchDelete: '删除分支',
+      actionTagCreate: '创建标签',
+      actionTagDelete: '删除标签',
       hint: '允许的操作立即执行；询问的操作会先走审批提示。',
     }
 
-    const ACTIONS = ['update', 'fetch', 'pull', 'diff', 'push', 'commit', 'rebase', 'merge']
+    const ACTION_GROUPS = [
+      ['update', 'fetch', 'pull', 'diff', 'push', 'commit', 'rebase', 'merge'],
+      ['branchCreate', 'branchSwitch', 'branchRename', 'branchDelete', 'tagCreate', 'tagDelete'],
+    ]
+    const ACTIONS = ACTION_GROUPS.flat()
     const LABELS = {
       update: 'actionUpdate',
       fetch: 'actionFetch',
@@ -91,6 +107,12 @@ window.__ModuleLoader__.load({
       commit: 'actionCommit',
       rebase: 'actionRebase',
       merge: 'actionMerge',
+      branchCreate: 'actionBranchCreate',
+      branchSwitch: 'actionBranchSwitch',
+      branchRename: 'actionBranchRename',
+      branchDelete: 'actionBranchDelete',
+      tagCreate: 'actionTagCreate',
+      tagDelete: 'actionTagDelete',
     }
 
     const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
@@ -391,22 +413,24 @@ window.__ModuleLoader__.load({
                 },
               }, t('askAll'))),
             h('div', { style: styles.list },
-              ACTIONS.map((action) => {
-                const allow = protectionsOff || policy.actions[action] === 'allow'
-                return h('div', { key: action, style: styles.row },
-                  h('span', { style: styles.rowLabel }, t(LABELS[action])),
-                  h('span', {
-                    style: { ...styles.mode, color: allow ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)' },
-                  }, allow ? t('allow') : t('ask')),
-                  h(Switch, {
-                    checked: allow,
-                    disabled: saving || protectionsOff,
-                    label: t('switchLabel', { action: t(LABELS[action]), mode: allow ? t('allow') : t('ask') }),
-                    onChange: (next) => {
-                      setMode(action, next ? 'allow' : 'ask')
-                    },
-                  }))
-              })),
+              ACTION_GROUPS.map((group, groupIndex) => h(React.Fragment, { key: `group-${groupIndex}` },
+                groupIndex > 0 ? h('div', { key: 'divider', style: styles.divider }) : null,
+                group.map((action) => {
+                  const allow = protectionsOff || policy.actions[action] === 'allow'
+                  return h('div', { key: action, style: styles.row },
+                    h('span', { style: styles.rowLabel }, t(LABELS[action])),
+                    h('span', {
+                      style: { ...styles.mode, color: allow ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)' },
+                    }, allow ? t('allow') : t('ask')),
+                    h(Switch, {
+                      checked: allow,
+                      disabled: saving || protectionsOff,
+                      label: t('switchLabel', { action: t(LABELS[action]), mode: allow ? t('allow') : t('ask') }),
+                      onChange: (next) => {
+                        setMode(action, next ? 'allow' : 'ask')
+                      },
+                    }))
+                })))),
             h('div', { style: styles.divider }),
             h('div', { style: styles.toggleRow },
               h('div', { style: styles.toggleText },
