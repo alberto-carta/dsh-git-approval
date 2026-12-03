@@ -1,0 +1,23 @@
+{
+  "name": "@local/git-approval",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Asks the user for approval before git/gh commands that write, publish or rewrite history; read-only queries pass through.",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/approve.test.mjs"
+  }
+}
